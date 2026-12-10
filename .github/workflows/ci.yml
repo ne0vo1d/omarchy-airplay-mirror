@@ -23,20 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       
-      - name: Fetch and run omarchy plugin validator (best effort)
+      - name: Fetch omarchy plugin validator
         run: |
-          if curl -sSLf -o /tmp/omarchy https://raw.githubusercontent.com/basecamp/omarchy/main/tools/omarchy; then
-            chmod +x /tmp/omarchy
-            if /tmp/omarchy plugin validate .; then
-              echo "✅ Plugin validation passed"
-            else
-              echo "⚠️  Plugin validation failed, but this is non-blocking"
-            fi
-          else
-            echo "ℹ️  Omarchy validator not found at expected location, skipping validation"
-            echo "   This is expected until the validator is published"
-          fi
-          exit 0
+          curl -sSLf -o /tmp/omarchy-plugin-validate https://raw.githubusercontent.com/basecamp/omarchy/main/bin/omarchy-plugin-validate
+          chmod +x /tmp/omarchy-plugin-validate
+      
+      - name: Run omarchy plugin validate
+        run: |
+          /tmp/omarchy-plugin-validate .
   
   systemd-unit:
     name: Systemd Unit Verification
@@ -44,19 +38,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       
-      - name: Verify systemd unit template
+      - name: Verify systemd unit template exists
         run: |
           test -f systemd/omarchy-airplay-mirror.service.in
-          grep -q "@PLUGIN_DIR@" systemd/omarchy-airplay-mirror.service.in
-          grep -q "ExecStart=@PLUGIN_DIR@/bin/omarchy-airplay-mirror-run" systemd/omarchy-airplay-mirror.service.in
-          grep -q "RuntimeMaxSec=8h" systemd/omarchy-airplay-mirror.service.in
-          echo "Unit template looks valid"
+          echo "Template file found"
       
-      - name: Test unit template expansion
+      - name: Expand template and verify with systemd-analyze
         run: |
-          sed "s|@PLUGIN_DIR@|/test/path|g" systemd/omarchy-airplay-mirror.service.in > /tmp/test.service
-          grep -q "ExecStart=/test/path/bin/omarchy-airplay-mirror-run" /tmp/test.service
-          echo "Template expansion works"
+          sed "s|@PLUGIN_DIR@|/usr/local/share/omarchy-airplay-mirror|g" systemd/omarchy-airplay-mirror.service.in > /tmp/omarchy-airplay-mirror.service
+          systemd-analyze verify /tmp/omarchy-airplay-mirror.service
+          echo "Unit file is valid"
   
   tests:
     name: Test Scripts
