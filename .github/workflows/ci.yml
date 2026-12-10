@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run shellcheck on bin/ scripts
+        run: |
+          shellcheck bin/*
+  
+  plugin-validation:
+    name: Omarchy Plugin Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Fetch omarchy plugin validator
+        run: |
+          curl -sSLf -o /tmp/omarchy-plugin-validate https://raw.githubusercontent.com/basecamp/omarchy/quattro/bin/omarchy-plugin-validate
+          chmod +x /tmp/omarchy-plugin-validate
+      
+      - name: Run omarchy plugin validate
+        run: |
+          /tmp/omarchy-plugin-validate .
+  
+  systemd-unit:
+    name: Systemd Unit Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Verify systemd unit template exists
+        run: |
+          test -f systemd/omarchy-airplay-mirror.service.in
+          echo "Template file found"
+      
+      - name: Expand template and verify with systemd-analyze
+        run: |
+          PLUGIN_DIR="/tmp/omarchy-airplay-mirror-test"
+          sed "s|@PLUGIN_DIR@|$PLUGIN_DIR|g" systemd/omarchy-airplay-mirror.service.in > /tmp/omarchy-airplay-mirror.service
+          
+          # Create dummy executable so systemd-analyze can verify ExecStart path
+          mkdir -p "$PLUGIN_DIR/bin"
+          echo '#!/bin/sh' > "$PLUGIN_DIR/bin/omarchy-airplay-mirror-run"
+          chmod +x "$PLUGIN_DIR/bin/omarchy-airplay-mirror-run"
+          
+          systemd-analyze verify /tmp/omarchy-airplay-mirror.service
+          echo "Unit file is valid"
+  
+  tests:
+    name: Test Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run test suite
+        run: |
+          bash tests/test-helpers.sh

@@ -142,6 +142,10 @@ decode, audio end to end, latency, resolution, Wi-Fi behaviour, and whether
 - [x] Dependency check that lists missing packages and installs nothing.
 - [x] ufw helper for one sender IP and the port range.
 - [x] Hyprland window rule snippet (match is a placeholder).
+- [x] GitHub Actions CI: shellcheck, plugin validation, systemd unit verification, tests.
+- [x] Test suite: 25 automated tests for bin/ helpers, all passing.
+- [x] docs/TESTING.md: two-machine test instructions with latency measurement.
+- [x] README updated: clear separation of what works vs what needs hardware testing.
 - [ ] Verify all of the above on a real Omarchy machine.
 - [ ] Sender side `-port` pass-through (small patch, Steve's approval first).
 
