@@ -191,5 +191,5 @@ if you no longer need it.
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE). UxPlay is GPL-3.0; this plugin only runs it as a
-separate program, so the licence is a choice rather than a requirement.
+[MIT](LICENSE). UxPlay (GPL-3.0) and DoubleTake (LGPL-3.0) are run as separate
+programs and are not bundled, so their licences do not apply to this plugin's files.
