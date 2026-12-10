@@ -45,7 +45,7 @@ jobs:
       
       - name: Expand template and verify with systemd-analyze
         run: |
-          PLUGIN_DIR="/usr/local/share/omarchy-airplay-mirror"
+          PLUGIN_DIR="/tmp/omarchy-airplay-mirror-test"
           sed "s|@PLUGIN_DIR@|$PLUGIN_DIR|g" systemd/omarchy-airplay-mirror.service.in > /tmp/omarchy-airplay-mirror.service
           
           # Create dummy executable so systemd-analyze can verify ExecStart path
