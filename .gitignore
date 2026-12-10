@@ -1,4 +1,17 @@
 *.qmlc
 .qmlls.ini
-# local test output
+
+# Local test output
 *.log
+
+# Editor and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Temporary files
+*.tmp
+.*.tmp
