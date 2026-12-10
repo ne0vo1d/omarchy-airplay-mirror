@@ -25,7 +25,7 @@ jobs:
       
       - name: Fetch omarchy plugin validator
         run: |
-          curl -sSLf -o /tmp/omarchy-plugin-validate https://raw.githubusercontent.com/basecamp/omarchy/main/bin/omarchy-plugin-validate
+          curl -sSLf -o /tmp/omarchy-plugin-validate https://raw.githubusercontent.com/basecamp/omarchy/quattro/bin/omarchy-plugin-validate
           chmod +x /tmp/omarchy-plugin-validate
       
       - name: Run omarchy plugin validate
@@ -45,7 +45,14 @@ jobs:
       
       - name: Expand template and verify with systemd-analyze
         run: |
-          sed "s|@PLUGIN_DIR@|/usr/local/share/omarchy-airplay-mirror|g" systemd/omarchy-airplay-mirror.service.in > /tmp/omarchy-airplay-mirror.service
+          PLUGIN_DIR="/usr/local/share/omarchy-airplay-mirror"
+          sed "s|@PLUGIN_DIR@|$PLUGIN_DIR|g" systemd/omarchy-airplay-mirror.service.in > /tmp/omarchy-airplay-mirror.service
+          
+          # Create dummy executable so systemd-analyze can verify ExecStart path
+          mkdir -p "$PLUGIN_DIR/bin"
+          echo '#!/bin/sh' > "$PLUGIN_DIR/bin/omarchy-airplay-mirror-run"
+          chmod +x "$PLUGIN_DIR/bin/omarchy-airplay-mirror-run"
+          
           systemd-analyze verify /tmp/omarchy-airplay-mirror.service
           echo "Unit file is valid"
   
