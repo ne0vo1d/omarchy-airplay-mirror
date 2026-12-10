@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run shellcheck on bin/ scripts
+        run: |
+          shellcheck bin/*
+  
+  plugin-validation:
+    name: Omarchy Plugin Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Fetch omarchy plugin validator
+        run: |
+          curl -sSL -o /tmp/omarchy https://raw.githubusercontent.com/basecamp/omarchy/main/tools/omarchy
+          chmod +x /tmp/omarchy
+      
+      - name: Run omarchy plugin validate
+        run: |
+          /tmp/omarchy plugin validate .
+  
+  systemd-unit:
+    name: Systemd Unit Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Verify systemd unit template
+        run: |
+          test -f systemd/omarchy-airplay-mirror.service.in
+          grep -q "@PLUGIN_DIR@" systemd/omarchy-airplay-mirror.service.in
+          grep -q "ExecStart=@PLUGIN_DIR@/bin/omarchy-airplay-mirror-run" systemd/omarchy-airplay-mirror.service.in
+          grep -q "RuntimeMaxSec=8h" systemd/omarchy-airplay-mirror.service.in
+          echo "Unit template looks valid"
+      
+      - name: Test unit template expansion
+        run: |
+          sed "s|@PLUGIN_DIR@|/test/path|g" systemd/omarchy-airplay-mirror.service.in > /tmp/test.service
+          grep -q "ExecStart=/test/path/bin/omarchy-airplay-mirror-run" /tmp/test.service
+          echo "Template expansion works"
+  
+  tests:
+    name: Test Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run test suite
+        run: |
+          bash tests/test-helpers.sh

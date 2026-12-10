@@ -7,26 +7,34 @@ mirroring receiver (screen and audio), so another Omarchy machine running
 It wraps [UxPlay](https://github.com/FDH2/UxPlay) in an on-demand systemd user
 service and adds a bar toggle.
 
-## Status: experimental
+## Status: Phase 1 MVP, untested on real Omarchy machines
 
-This is a scaffold. Nothing here has been tested on a real Omarchy machine yet.
+This plugin has reached Phase 1 MVP status with working helpers, CI, and test scripts. The core functionality is implemented and passes automated tests, but has not been verified on real Omarchy hardware yet.
 
-What is known:
+What works (tested in automated tests and loopback):
 
-- DoubleTake 0.7.0 (the sender used by omarchy-airplay) opened a mirroring
-  session against UxPlay 1.73.7 in a loopback test and UxPlay decoded about
-  30 fps with no dropped frames. That test used software H.264, no real
-  display and no real audio.
+- Control helpers: start, stop, toggle, status work through bin/ scripts
+- Configuration: settings from manifest.json are wired through to UxPlay command line
+- Auto-off timer with configurable timeout (default 60 minutes, 8 hour hard limit)
+- Dependency checking with clear install hints (bin/omarchy-airplay-mirror-deps)
+- Firewall helper for per-sender IP rules (bin/omarchy-airplay-mirror-firewall)
+- Systemd user unit template with security hardening
+- Connection notice implementation (untested on real hardware)
+- DoubleTake 0.7.0 to UxPlay 1.73.7 loopback test (software H.264, 30 fps)
 
-What is not known yet:
+What needs testing on real Omarchy hardware (see [docs/TESTING.md](docs/TESTING.md)):
 
-- How the UxPlay window behaves on Hyprland (class, title, fullscreen).
-- Hardware decode on the receiver GPU.
-- Audio end to end.
-- Latency.
-- Whether the shell loads the service and bar widget exactly as written.
+- Omarchy shell: does it load the service and bar widget correctly
+- UxPlay window on Hyprland: class, title, fullscreen behaviour
+- Hardware decode: vah264dec (Intel/AMD) or nvh264dec (NVIDIA)
+- Audio end to end: does pipewiresink work, any sync issues
+- Latency measurement: wired and WiFi, with hardware and software decode
+- Connection notice: does it appear without -d, is it timely
+- Firewall rules: do they persist and work with real traffic
+- Auto-off timer: does it fire reliably, does it survive sleep/resume
+- Sender port pass-through: needs omarchy-airplay issue #17 / PR #18
 
-See [docs/PLAN.md](docs/PLAN.md) for the plan and the Phase 0 test list.
+See [docs/PLAN.md](docs/PLAN.md) for the full plan and [docs/TESTING.md](docs/TESTING.md) for step-by-step test instructions.
 
 ## Security: read this first
 
