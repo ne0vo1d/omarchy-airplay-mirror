@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Control helper for the Omarchy AirPlay receiver (UxPlay as a systemd user service).
+#
+# Status: experimental scaffold. Commands work on paper but have not been run
+# on a real Omarchy machine yet. See docs/PLAN.md, Phase 0.
+#
+# Usage:
+#   omarchy-airplay-mirror-ctl start [options]   Save options, install the unit, start UxPlay
+#   omarchy-airplay-mirror-ctl stop              Stop UxPlay and cancel the auto-off timer
+#   omarchy-airplay-mirror-ctl status            Print: on|off <TAB> name <TAB> base port <TAB> auto-off
+#   omarchy-airplay-mirror-ctl config            Print the saved configuration
+#   omarchy-airplay-mirror-ctl uxplay-args       Print the UxPlay arguments, one per line
+#   omarchy-airplay-mirror-ctl install-unit      Write the user unit into ~/.config/systemd/user
+#   omarchy-airplay-mirror-ctl remove-unit       Stop and remove the user unit
+#
+# Start options (all optional, saved for next time):
+#   --name NAME  --port N  --auto-off MINUTES  --video-sink SINK
+#   --fullscreen 0|1  --decoder auto|vah264dec|nvh264dec|software
+#   --audio-sink pipewiresink|autoaudiosink|none
+#
+# The receiver never starts by itself: the unit has no [Install] section.
+
+set -euo pipefail
+
+readonly UNIT="omarchy-airplay-mirror.service"
+readonly TIMER_UNIT="omarchy-airplay-mirror-autooff"
+PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+readonly PLUGIN_DIR
+readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-airplay-mirror"
+readonly CONFIG_FILE="$CONFIG_DIR/receiver.conf"
+readonly UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+
+# Defaults. Keep in sync with manifest.json barWidget.defaults.
+NAME=""
+PORT=7100
+AUTO_OFF=60
+VIDEO_SINK="waylandsink"
+FULLSCREEN=0
+DECODER="auto"
+AUDIO_SINK="pipewiresink"
+
+die() { echo "omarchy-airplay-mirror-ctl: $*" >&2; exit 1; }
+
+default_name() {
+  local host
+  host="$(hostname 2>/dev/null || echo omarchy)"
+  printf '%s Omarchy' "${host%%.*}"
+}
+
+valid_name() { [[ $1 =~ ^[A-Za-z0-9._\ -]{1,40}$ ]]; }
+valid_port() { [[ $1 =~ ^[0-9]{4,5}$ ]] && (( $1 >= 1024 && $1 <= 65533 )); }
+valid_minutes() { [[ $1 =~ ^[0-9]{1,3}$ ]] && (( $1 <= 480 )); }
+
+validate() {
+  [[ -z $NAME ]] || valid_name "$NAME" || die "invalid name (letters, digits, space, . _ - only, max 40)"
+  valid_port "$PORT" || die "invalid port: $PORT (1024 to 65533)"
+  valid_minutes "$AUTO_OFF" || die "invalid auto-off minutes: $AUTO_OFF (0 to 480)"
+  case $VIDEO_SINK in waylandsink|glimagesink|autovideosink) ;; *) die "invalid video sink: $VIDEO_SINK" ;; esac
+  case $FULLSCREEN in 0|1) ;; *) die "invalid fullscreen value: $FULLSCREEN" ;; esac
+  case $DECODER in auto|vah264dec|nvh264dec|software) ;; *) die "invalid decoder: $DECODER" ;; esac
+  case $AUDIO_SINK in pipewiresink|autoaudiosink|none) ;; *) die "invalid audio sink: $AUDIO_SINK" ;; esac
+}
+
+# The config file is parsed line by line and never sourced.
+load_config() {
+  [[ -f $CONFIG_FILE && ! -L $CONFIG_FILE ]] || return 0
+  local key value
+  while IFS='=' read -r key value; do
+    case $key in
+      NAME) NAME=$value ;;
+      PORT) PORT=$value ;;
+      AUTO_OFF) AUTO_OFF=$value ;;
+      VIDEO_SINK) VIDEO_SINK=$value ;;
+      FULLSCREEN) FULLSCREEN=$value ;;
+      DECODER) DECODER=$value ;;
+      AUDIO_SINK) AUDIO_SINK=$value ;;
+      *) ;;
+    esac
+  done < "$CONFIG_FILE"
+  validate
+}
+
+print_config() {
+  printf 'NAME=%s\nPORT=%s\nAUTO_OFF=%s\nVIDEO_SINK=%s\nFULLSCREEN=%s\nDECODER=%s\nAUDIO_SINK=%s\n' \
+    "$NAME" "$PORT" "$AUTO_OFF" "$VIDEO_SINK" "$FULLSCREEN" "$DECODER" "$AUDIO_SINK"
+}
+
+save_config() {
+  mkdir -p "$CONFIG_DIR"
+  chmod 700 "$CONFIG_DIR"
+  local tmp
+  tmp="$(mktemp "$CONFIG_DIR/.receiver.conf.XXXXXX")"
+  print_config > "$tmp"
+  mv -f "$tmp" "$CONFIG_FILE"
+}
+
+parse_start_options() {
+  while (( $# > 0 )); do
+    [[ $# -ge 2 ]] || die "missing value for $1"
+    case $1 in
+      --name) NAME=$2 ;;
+      --port) PORT=$2 ;;
+      --auto-off) AUTO_OFF=$2 ;;
+      --video-sink) VIDEO_SINK=$2 ;;
+      --fullscreen) FULLSCREEN=$2 ;;
+      --decoder) DECODER=$2 ;;
+      --audio-sink) AUDIO_SINK=$2 ;;
+      *) die "unknown option: $1" ;;
+    esac
+    shift 2
+  done
+  validate
+}
+
+uxplay_args() {
+  local name="${NAME:-$(default_name)}"
+  local sink="$VIDEO_SINK"
+  if [[ $FULLSCREEN == 1 && $VIDEO_SINK == waylandsink ]]; then
+    sink="waylandsink fullscreen=true"
+  fi
+  printf '%s\n' -n "$name" -nh -p "$PORT" -vs "$sink" -vsync no
+  case $AUDIO_SINK in
+    none) printf '%s\n' -as 0 ;;
+    *) printf '%s\n' -as "$AUDIO_SINK" ;;
+  esac
+  case $DECODER in
+    auto) ;;
+    software) printf '%s\n' -avdec ;;
+    *) printf '%s\n' -vd "$DECODER" ;;
+  esac
+}
+
+install_unit() {
+  [[ $PLUGIN_DIR =~ ^[A-Za-z0-9/._-]+$ ]] \
+    || die "plugin path has characters this helper will not put in a unit file: $PLUGIN_DIR"
+  local template="$PLUGIN_DIR/systemd/omarchy-airplay-mirror.service.in"
+  [[ -f $template ]] || die "unit template missing: $template"
+  mkdir -p "$UNIT_DIR"
+  sed "s|@PLUGIN_DIR@|$PLUGIN_DIR|g" "$template" > "$UNIT_DIR/$UNIT.tmp"
+  mv -f "$UNIT_DIR/$UNIT.tmp" "$UNIT_DIR/$UNIT"
+  systemctl --user daemon-reload
+}
+
+cancel_auto_off() {
+  systemctl --user stop "$TIMER_UNIT.timer" >/dev/null 2>&1 || true
+  systemctl --user reset-failed "$TIMER_UNIT.service" >/dev/null 2>&1 || true
+}
+
+schedule_auto_off() {
+  cancel_auto_off
+  (( AUTO_OFF > 0 )) || return 0
+  systemd-run --user --quiet --unit="$TIMER_UNIT" --on-active="${AUTO_OFF}m" \
+    --timer-property=AccuracySec=30s \
+    systemctl --user stop "$UNIT"
+}
+
+cmd_start() {
+  load_config
+  parse_start_options "$@"
+  command -v uxplay >/dev/null 2>&1 \
+    || die "uxplay not found. Run bin/omarchy-airplay-mirror-deps for the full list."
+  save_config
+  install_unit
+  systemctl --user restart "$UNIT"
+  schedule_auto_off
+  echo "receiver on: ${NAME:-$(default_name)}, base port $PORT, auto-off ${AUTO_OFF} min"
+}
+
+cmd_stop() {
+  cancel_auto_off
+  systemctl --user stop "$UNIT" >/dev/null 2>&1 || true
+  echo "receiver off"
+}
+
+cmd_status() {
+  load_config
+  local state=off
+  systemctl --user is-active --quiet "$UNIT" 2>/dev/null && state=on
+  printf '%s\t%s\t%s\t%s\n' "$state" "${NAME:-$(default_name)}" "$PORT" "$AUTO_OFF"
+}
+
+cmd_remove_unit() {
+  cmd_stop >/dev/null
+  rm -f "$UNIT_DIR/$UNIT"
+  systemctl --user daemon-reload
+  echo "unit removed"
+}
+
+main() {
+  local cmd="${1:-}"
+  (( $# > 0 )) && shift
+  case $cmd in
+    start) cmd_start "$@" ;;
+    stop) cmd_stop ;;
+    status) cmd_status ;;
+    config) load_config; print_config ;;
+    uxplay-args) load_config; uxplay_args ;;
+    install-unit) install_unit; echo "installed $UNIT_DIR/$UNIT" ;;
+    remove-unit) cmd_remove_unit ;;
+    -h|--help|help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command '${cmd}'. Try --help." ;;
+  esac
+}
+
+main "$@"

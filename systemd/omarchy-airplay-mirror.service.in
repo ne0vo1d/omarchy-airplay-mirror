@@ -1,0 +1,20 @@
+# Template for the AirPlay receiver user unit.
+# bin/omarchy-airplay-mirror-ctl install-unit replaces @PLUGIN_DIR@ and writes
+# the result to ~/.config/systemd/user/omarchy-airplay-mirror.service.
+#
+# There is deliberately no [Install] section: the receiver must never start at
+# login. It only runs when you turn it on, and an auto-off timer stops it.
+
+[Unit]
+Description=Omarchy AirPlay receiver (UxPlay, on demand)
+Documentation=https://github.com/ne0vo1d/omarchy-airplay-mirror
+After=graphical-session.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=@PLUGIN_DIR@/bin/omarchy-airplay-mirror-run
+Restart=no
+# Hard ceiling in case the auto-off timer is disabled or lost (8 hours).
+RuntimeMaxSec=8h
+NoNewPrivileges=yes

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# ufw helper for the receiver: allow or remove one sender's IPv4 address.
+#
+# Usage:
+#   omarchy-airplay-mirror-firewall allow  SENDER_IPV4 [BASE_PORT]
+#   omarchy-airplay-mirror-firewall revoke SENDER_IPV4 [BASE_PORT]
+#   omarchy-airplay-mirror-firewall show   [BASE_PORT]
+#
+# allow opens TCP and UDP BASE..BASE+2 (default 7100 to 7102) and UDP 5353
+# (mDNS) from that one address only. It never opens the ports to everyone.
+# Changes go through pkexec, so Polkit asks for your password each time.
+# Set DRY_RUN=1 to print the ufw commands without running them.
+#
+# Status: experimental. Not yet tested against a real ufw setup.
+
+set -euo pipefail
+
+readonly COMMENT="omarchy-airplay-mirror"
+
+die() { echo "omarchy-airplay-mirror-firewall: $*" >&2; exit 1; }
+
+valid_ipv4() {
+  local ip=$1 part
+  [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  IFS=. read -r -a parts <<< "$ip"
+  for part in "${parts[@]}"; do (( 10#$part <= 255 )) || return 1; done
+}
+
+valid_port() { [[ $1 =~ ^[0-9]{4,5}$ ]] && (( $1 >= 1024 && $1 <= 65533 )); }
+
+ufw_run() {
+  if [[ ${DRY_RUN:-0} == 1 ]]; then
+    printf 'would run: pkexec /usr/bin/ufw %s\n' "$*"
+  else
+    pkexec /usr/bin/ufw "$@"
+  fi
+}
+
+rules() { # action ip base
+  local action=$1 ip=$2 base=$3 range
+  range="${base}:$((base + 2))"
+  local prefix=()
+  [[ $action == revoke ]] && prefix=(delete)
+  ufw_run "${prefix[@]}" allow from "$ip" to any port "$range" proto tcp comment "$COMMENT"
+  ufw_run "${prefix[@]}" allow from "$ip" to any port "$range" proto udp comment "$COMMENT"
+  ufw_run "${prefix[@]}" allow from "$ip" to any port 5353 proto udp comment "$COMMENT"
+}
+
+cmd=${1:-}
+case $cmd in
+  allow|revoke)
+    ip=${2:-}; base=${3:-7100}
+    valid_ipv4 "$ip" || die "need a sender IPv4 address, got '${ip}'"
+    valid_port "$base" || die "invalid base port: $base"
+    command -v ufw >/dev/null 2>&1 || [[ ${DRY_RUN:-0} == 1 ]] || die "ufw is not installed"
+    command -v pkexec >/dev/null 2>&1 || [[ ${DRY_RUN:-0} == 1 ]] || die "pkexec is not installed"
+    rules "$cmd" "$ip" "$base"
+    ;;
+  show)
+    base=${2:-7100}
+    valid_port "$base" || die "invalid base port: $base"
+    echo "Rules tagged '$COMMENT' (needs root to read, so Polkit may ask):"
+    pkexec /usr/bin/ufw status numbered | grep -F "$COMMENT" || echo "  none"
+    ;;
+  *)
+    sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

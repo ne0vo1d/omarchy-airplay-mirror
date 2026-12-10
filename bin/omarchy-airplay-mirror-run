@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# ExecStart wrapper for omarchy-airplay-mirror.service.
+#
+# Builds the UxPlay command line from the saved config (via the ctl helper),
+# runs UxPlay, and copies its output to the journal. When UxPlay logs a new
+# connection, it shows an Omarchy notification so a surprise sender is visible.
+#
+# Status: experimental. The notice depends on UxPlay printing
+# "connection request from ..." at its default log level. That line was seen
+# in the loopback test logs, but it has not been checked without -d on a real
+# Omarchy machine.
+
+set -euo pipefail
+
+BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly BIN_DIR
+
+command -v uxplay >/dev/null 2>&1 || { echo "uxplay not found" >&2; exit 1; }
+
+mapfile -t args < <("$BIN_DIR/omarchy-airplay-mirror-ctl" uxplay-args)
+(( ${#args[@]} > 0 )) || { echo "no UxPlay arguments produced" >&2; exit 1; }
+
+notify() {
+  if command -v omarchy-notification-send >/dev/null 2>&1; then
+    omarchy-notification-send -g "󰐨" "AirPlay Receiver" "$1" || true
+  elif command -v notify-send >/dev/null 2>&1; then
+    notify-send "AirPlay Receiver" "$1" || true
+  fi
+}
+
+echo "starting: uxplay ${args[*]}"
+
+# stdbuf keeps UxPlay output line buffered so the notice is not delayed.
+stdbuf -oL -eL uxplay "${args[@]}" 2>&1 | while IFS= read -r line; do
+  printf '%s\n' "$line"
+  case $line in
+    *"connection request from "*)
+      # Keep only the sender description, trimmed to a sane length.
+      who="${line#*connection request from }"
+      notify "Incoming mirror from ${who:0:80}"
+      ;;
+  esac
+done

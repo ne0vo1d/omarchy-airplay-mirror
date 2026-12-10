@@ -1,0 +1,4 @@
+*.qmlc
+.qmlls.ini
+# local test output
+*.log

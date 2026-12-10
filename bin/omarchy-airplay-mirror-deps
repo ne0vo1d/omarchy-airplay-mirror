@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Check that the receiver's dependencies are present and print what is missing.
+# It never installs anything. Exit code 0 means every required item was found.
+#
+# Required: uxplay (AUR), avahi-daemon running, GStreamer with waylandsink,
+# pipewiresink and an H.264 decoder. Optional: vah264dec or nvh264dec for
+# hardware decode, ufw and pkexec for the firewall helper.
+
+set -uo pipefail
+
+missing_pkgs=()
+problems=0
+
+ok() { printf '  ok       %s\n' "$1"; }
+bad() { printf '  missing  %s\n' "$1"; problems=$((problems + 1)); }
+opt() { printf '  optional %s\n' "$1"; }
+
+need_cmd() { # command package
+  if command -v "$1" >/dev/null 2>&1; then ok "$1"; else bad "$1 (package: $2)"; missing_pkgs+=("$2"); fi
+}
+
+have_gst() { gst-inspect-1.0 --exists "$1" >/dev/null 2>&1; }
+
+need_gst() { # element package
+  if have_gst "$1"; then ok "GStreamer $1"; else bad "GStreamer $1 (package: $2)"; missing_pkgs+=("$2"); fi
+}
+
+echo "Required"
+need_cmd uxplay "uxplay (AUR)"
+need_cmd avahi-browse avahi
+need_cmd gst-inspect-1.0 gstreamer
+need_cmd systemd-run systemd
+
+if systemctl is-active --quiet avahi-daemon 2>/dev/null; then
+  ok "avahi-daemon is running"
+else
+  bad "avahi-daemon is not running (sudo systemctl enable --now avahi-daemon)"
+fi
+
+if command -v gst-inspect-1.0 >/dev/null 2>&1; then
+  need_gst waylandsink gst-plugins-bad
+  need_gst pipewiresink gst-plugin-pipewire
+  need_gst avdec_h264 gst-libav
+fi
+
+echo "Optional"
+if command -v gst-inspect-1.0 >/dev/null 2>&1; then
+  if have_gst vah264dec; then ok "GStreamer vah264dec (Intel/AMD hardware decode)"; else opt "vah264dec (package: gst-plugin-va)"; fi
+  if have_gst nvh264dec; then ok "GStreamer nvh264dec (NVIDIA hardware decode)"; else opt "nvh264dec (NVIDIA only, gst-plugins-bad with CUDA)"; fi
+fi
+if command -v ufw >/dev/null 2>&1; then ok ufw; else opt "ufw (firewall helper)"; fi
+if command -v pkexec >/dev/null 2>&1; then ok pkexec; else opt "pkexec (package: polkit)"; fi
+
+if (( problems > 0 )); then
+  echo
+  if (( ${#missing_pkgs[@]} > 0 )); then
+    echo "Install the missing packages, for example:"
+    printf '  %s\n' "${missing_pkgs[@]}" | sort -u
+  fi
+  exit 1
+fi
+echo
+echo "All required dependencies found."

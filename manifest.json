@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.ne0vo1d.omarchy-airplay-mirror",
+  "name": "AirPlay Receiver",
+  "version": "0.0.1",
+  "author": "Steve (ne0vo1d)",
+  "license": "GPL-3.0-or-later",
+  "description": "Experimental. Turn this Omarchy machine into an on-demand AirPlay mirroring receiver using UxPlay.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "AirPlay Receiver",
+    "description": "Turn the UxPlay AirPlay receiver on and off from the bar. Off by default.",
+    "category": "System",
+    "aliases": [
+      "airplay",
+      "receiver",
+      "uxplay",
+      "screen mirror"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "receiverName": "",
+      "basePort": 7100,
+      "autoOffMinutes": 60,
+      "videoSink": "waylandsink",
+      "fullscreen": false,
+      "videoDecoder": "auto",
+      "audioSink": "pipewiresink"
+    },
+    "schema": [
+      {
+        "key": "receiverName",
+        "type": "string",
+        "label": "Receiver name",
+        "defaultValue": "",
+        "description": "Name shown to senders. Empty means '<hostname> Omarchy'. Letters, digits, space, dot, dash and underscore only."
+      },
+      {
+        "key": "basePort",
+        "type": "integer",
+        "label": "Base port",
+        "min": 1024,
+        "max": 65533,
+        "step": 1,
+        "defaultValue": 7100,
+        "description": "UxPlay -p. Uses TCP and UDP base to base+2. The sender must connect to base+1."
+      },
+      {
+        "key": "autoOffMinutes",
+        "type": "integer",
+        "label": "Auto-off after (minutes)",
+        "min": 0,
+        "max": 480,
+        "step": 15,
+        "defaultValue": 60,
+        "description": "Stop the receiver after this many minutes. 0 turns the timer off (not recommended)."
+      },
+      {
+        "key": "videoSink",
+        "type": "enum",
+        "label": "Video sink",
+        "options": ["waylandsink", "glimagesink", "autovideosink"],
+        "defaultValue": "waylandsink",
+        "description": "GStreamer video sink passed to UxPlay -vs."
+      },
+      {
+        "key": "fullscreen",
+        "type": "boolean",
+        "label": "Fullscreen",
+        "defaultValue": false,
+        "description": "Ask waylandsink for fullscreen. Untested on Hyprland."
+      },
+      {
+        "key": "videoDecoder",
+        "type": "enum",
+        "label": "H.264 decoder",
+        "options": ["auto", "vah264dec", "nvh264dec", "software"],
+        "defaultValue": "auto",
+        "description": "auto lets UxPlay choose. vah264dec for Intel and AMD, nvh264dec for NVIDIA, software forces -avdec."
+      },
+      {
+        "key": "audioSink",
+        "type": "enum",
+        "label": "Audio sink",
+        "options": ["pipewiresink", "autoaudiosink", "none"],
+        "defaultValue": "pipewiresink",
+        "description": "GStreamer audio sink passed to UxPlay -as. none disables audio."
+      }
+    ]
+  }
+}
